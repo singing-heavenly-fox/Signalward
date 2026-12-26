@@ -50,11 +50,16 @@ class PipelineService:
 
         alert = None
         if result["changed"] and relevance.get("relevant"):
+            summary = (
+                result["diff_truncated"][:500]
+                if result["diff_truncated"]
+                else "Initial baseline snapshot captured."
+            )
             alert = {
                 "monitor_id": monitor.get("id"),
                 "url": url,
-                "title": fetched.get("title", ""),
-                "summary": result["diff_truncated"][:500],
+                "title": fetched.get("title") or monitor.get("name") or url,
+                "summary": summary,
                 "severity": "high" if relevance["score"] > 0.7 else "medium",
                 "diff": result["diff_truncated"],
             }

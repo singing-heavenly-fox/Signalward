@@ -27,9 +27,14 @@ class RelevanceService:
             "all rights reserved",
         ]
         noise_hits = [ns for ns in noise_signals if ns in text]
-        score = (len(hits) / max(len(keywords), 1)) if keywords else 0.5
+        if keywords:
+            score = len(hits) / len(keywords)
+            relevant = len(hits) > 0
+        else:
+            score = 0.5
+            relevant = True
         return {
-            "relevant": len(hits) > 0,
+            "relevant": relevant,
             "keyword_hits": hits,
             "noise_hits": noise_hits,
             "score": round(min(score, 1.0), 2),

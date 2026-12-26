@@ -91,10 +91,6 @@
           <input id="input-name" type="text" placeholder="e.g. Acme Corp pricing page" required />
         </div>
         <div class="form-row">
-          <label>Target URL or topic</label>
-          <input id="input-target" type="url" placeholder="https://example.com/pricing  or  AI regulation topic" required />
-        </div>
-        <div class="form-row">
           <label>Type</label>
           <select id="input-type">
             <option value="url">URL (exact page)</option>
@@ -102,11 +98,19 @@
           </select>
         </div>
         <div class="form-row">
+          <label id="label-target">Target URL</label>
+          <input id="input-target" type="text" placeholder="https://example.com/pricing" required />
+        </div>
+        <div class="form-row">
+          <label>Keywords (comma-separated, optional)</label>
+          <input id="input-keywords" type="text" placeholder="e.g. pricing, AI, regulation" />
+        </div>
+        <div class="form-row">
           <label>Check interval (seconds)</label>
           <input id="input-interval" type="number" value="3600" min="60" max="86400" />
         </div>
         <div class="form-actions">
-          <button type="button" id="modal-close" style="margin-right:8px;">Cancel</button>
+          <button type="button" id="modal-cancel" style="margin-right:8px;">Cancel</button>
           <button type="submit" class="primary">Create</button>
         </div>
       </form>

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 
 from config import get_settings
 from database.connection import get_connection
+from database.models import AlertRead
 from database.repositories import AlertRepo
 
 router = APIRouter()
@@ -41,12 +42,13 @@ def get_alert_diff(alert_id: int):
 
 
 @router.patch("/api/alerts/{alert_id}/read")
-def mark_alert_read(alert_id: int):
+def mark_alert_read(alert_id: int, payload: AlertRead | None = Body(default=None)):
     conn = _conn()
     try:
         if not AlertRepo(conn).get(alert_id):
             raise HTTPException(status_code=404, detail="Alert not found")
-        AlertRepo(conn).mark_read(alert_id, True)
-        return {"id": alert_id, "read": True}
+        read = payload.read if payload is not None else True
+        AlertRepo(conn).mark_read(alert_id, read)
+        return {"id": alert_id, "read": read}
     finally:
         conn.close()

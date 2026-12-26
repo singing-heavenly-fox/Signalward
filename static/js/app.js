@@ -19,9 +19,12 @@ const els = {
   btnSim: document.getElementById("btn-sim"),
   modalAdd: document.getElementById("modal-add"),
   modalClose: document.getElementById("modal-close"),
+  modalCancel: document.getElementById("modal-cancel"),
   formAdd: document.getElementById("form-add"),
   inputName: document.getElementById("input-name"),
   inputTarget: document.getElementById("input-target"),
+  labelTarget: document.getElementById("label-target"),
+  inputKeywords: document.getElementById("input-keywords"),
   inputType: document.getElementById("input-type"),
   inputInterval: document.getElementById("input-interval"),
   statTotal: document.getElementById("stat-total"),
@@ -72,6 +75,7 @@ async function loadMonitors() {
   try {
     state.monitors = await api.listMonitors();
     renderMonitorList();
+    renderStats();
   } catch (e) {
     toast("Failed to load monitors", "error");
   }
@@ -79,6 +83,15 @@ async function loadMonitors() {
 
 function renderMonitorList() {
   els.monitorList.innerHTML = "";
+  if (state.monitors.length === 0) {
+    els.monitorList.innerHTML = `
+      <div class="empty-state" style="height:auto;padding:24px 16px;">
+        <div>No monitors yet</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:6px;">Add your first URL or topic monitor.</div>
+      </div>
+    `;
+    return;
+  }
   for (const m of state.monitors) {
     const item = document.createElement("div");
     item.className = `monitor-item ${m.id === state.selectedId ? "selected" : ""}`;
@@ -87,11 +100,38 @@ function renderMonitorList() {
       <div class="name">${escapeHtml(m.name)}</div>
       <div class="target" title="${escapeHtml(m.target)}">${escapeHtml(m.target)}</div>
       <div class="meta">
-        <span class="badge ${m.monitor_type === "topic" ? "type-topic" : "type-url"}">${m.monitor_type}</span>
+        <span class="badge ${m.monitor_type === "topic" ? "type-topic" : "type-url"}">${escapeHtml(m.monitor_type)}</span>
         <span class="badge ${m.active ? "active" : ""}">${m.active ? "active" : "paused"}</span>
+        <span class="monitor-actions">
+          <button type="button" class="small js-toggle">${m.active ? "Pause" : "Resume"}</button>
+          <button type="button" class="small danger js-delete">Del</button>
+        </span>
       </div>
     `;
     item.onclick = () => selectMonitor(m.id);
+    item.querySelector(".js-toggle").onclick = async (e) => {
+      e.stopPropagation();
+      try {
+        await api.updateMonitor(m.id, { active: !m.active });
+        await loadMonitors();
+        renderStats();
+        toast(m.active ? "Monitor paused" : "Monitor resumed");
+      } catch (err) {
+        toast("Update failed: " + err.message, "error");
+      }
+    };
+    item.querySelector(".js-delete").onclick = async (e) => {
+      e.stopPropagation();
+      try {
+        await api.deleteMonitor(m.id);
+        if (state.selectedId === m.id) state.selectedId = null;
+        await loadMonitors();
+        renderStats();
+        toast("Monitor deleted");
+      } catch (err) {
+        toast("Delete failed: " + err.message, "error");
+      }
+    };
     els.monitorList.appendChild(item);
   }
 }
@@ -119,7 +159,7 @@ function renderDiff(res) {
 
 async function loadAlerts() {
   try {
-    state.alerts = await api.listAlerts(true);
+    state.alerts = await api.listAlerts(false);
     renderAlerts();
     renderStats();
   } catch (e) {
@@ -127,18 +167,33 @@ async function loadAlerts() {
   }
 }
 
+function formatTimestamp(ts) {
+  if (!ts) return "";
+  const iso = ts.includes("T") ? ts : ts.replace(" ", "T") + "Z";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? ts : d.toLocaleString();
+}
+
 function renderAlerts() {
   els.alertList.innerHTML = "";
+  if (state.alerts.length === 0) {
+    els.alertList.innerHTML = `
+      <div class="empty-state" style="height:auto;padding:16px;">
+        <div>No alerts yet</div>
+      </div>
+    `;
+    return;
+  }
   for (const a of state.alerts) {
     const item = document.createElement("div");
     item.className = `alert-item ${a.read ? "" : "unread"}`;
     item.innerHTML = `
       <div class="alert-head">
         <div class="alert-title">${escapeHtml(a.title || "Untitled alert")}</div>
-        <span class="alert-sev ${a.severity}">${a.severity}</span>
+        <span class="alert-sev ${escapeHtml(a.severity)}">${escapeHtml(a.severity)}</span>
       </div>
       <div class="alert-meta">
-        <span>${new Date(a.created_at).toLocaleString()}</span>
+        <span>${escapeHtml(formatTimestamp(a.created_at))}</span>
         <span>${escapeHtml(a.url || "")}</span>
       </div>
       <div class="alert-summary">${escapeHtml(a.summary || "")}</div>
@@ -146,10 +201,12 @@ function renderAlerts() {
     item.onclick = async () => {
       try {
         const d = await api.getAlertDiff(a.id);
-        els.diffTitle.textContent = `Alert #${a.id} — ${escapeHtml(a.title || "")}`;
+        els.diffTitle.textContent = `Alert #${a.id} — ${a.title || ""}`;
         diffViewer.render(d.diff || "");
-        await api.markAlertRead(a.id);
-        loadAlerts();
+        if (!a.read) {
+          await api.markAlertRead(a.id);
+          await loadAlerts();
+        }
       } catch (e) {
         toast("Failed to load diff", "error");
       }
@@ -170,28 +227,45 @@ function renderStats() {
 }
 
 /* Add monitor modal */
+function updateTargetInputMode() {
+  const isTopic = els.inputType.value === "topic";
+  els.labelTarget.textContent = isTopic ? "Topic query" : "Target URL";
+  els.inputTarget.placeholder = isTopic
+    ? "e.g. AI regulation updates"
+    : "https://example.com/pricing";
+}
+
+els.inputType.onchange = updateTargetInputMode;
+
 els.btnAdd.onclick = () => {
   els.formAdd.reset();
+  updateTargetInputMode();
   els.modalAdd.classList.add("open");
 };
 els.modalClose.onclick = () => els.modalAdd.classList.remove("open");
+els.modalCancel.onclick = () => els.modalAdd.classList.remove("open");
 els.modalAdd.onclick = (e) => {
   if (e.target === els.modalAdd) els.modalAdd.classList.remove("open");
 };
 
 els.formAdd.onsubmit = async (e) => {
   e.preventDefault();
+  const rawKeywords = (els.inputKeywords.value || "")
+    .split(",")
+    .map((k) => k.trim())
+    .filter(Boolean);
   const payload = {
     name: els.inputName.value.trim(),
     target: els.inputTarget.value.trim(),
     monitor_type: els.inputType.value,
-    keywords: els.inputTarget.value.includes(",") ? [] : [], // placeholder; keywords handled via types
+    keywords: rawKeywords,
     interval_seconds: parseInt(els.inputInterval.value || "3600", 10),
     active: true,
   };
   try {
-    await api.createMonitor(payload);
+    const created = await api.createMonitor(payload);
     els.modalAdd.classList.remove("open");
+    state.selectedId = created.id;
     await loadMonitors();
     renderStats();
     toast("Monitor created");
@@ -210,11 +284,16 @@ els.btnCheck.onclick = async () => {
 };
 
 els.btnSim.onclick = async () => {
-  const target = els.inputTarget.value.trim() || "https://example.com";
+  const payload = state.selectedId
+    ? { monitor_id: state.selectedId }
+    : { target: "https://example.com" };
   try {
-    const res = await api.simulateMonitor({ target });
-    renderDiff(res.simulation || res);
-    toast("Simulation complete", "info");
+    const res = await api.simulateMonitor(payload);
+    const sim = res.simulation || res;
+    renderDiff(sim);
+    await loadAlerts();
+    renderStats();
+    toast(sim.changed ? "Simulated change detected!" : "Simulation complete", "info");
   } catch (err) {
     toast("Simulation failed: " + err.message, "error");
   }

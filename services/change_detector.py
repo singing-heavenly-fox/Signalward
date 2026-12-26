@@ -9,7 +9,7 @@ from utils.diffing import safe_truncate, unified_diff
 class ChangeDetector:
     """Compares content against the latest snapshot and produces a unified diff."""
 
-    def __init__(self, threshold: float = 0.05):
+    def __init__(self, threshold: float = 0.0):
         self.threshold = threshold
 
     def detect(self, previous: str | None, current: str) -> dict[str, Any]:
@@ -24,8 +24,11 @@ class ChangeDetector:
         diff = unified_diff(previous, current)
         changed = len(diff.strip()) > 0
         similarity = self._similarity(previous, current)
+        is_significant = changed and (
+            self.threshold <= 0 or similarity < (1 - self.threshold)
+        )
         return {
-            "changed": changed and similarity < (1 - self.threshold),
+            "changed": is_significant,
             "reason": "content_change" if changed else "no_change",
             "diff": diff,
             "diff_truncated": safe_truncate(diff, 8000),

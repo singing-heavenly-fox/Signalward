@@ -40,7 +40,7 @@ class MonitorOut(BaseModel):
 
 class SnapshotOut(BaseModel):
     id: int
-    monitor_id: int
+    monitor_id: int | None = None
     url: str
     content_hash: str
     created_at: str
@@ -50,7 +50,7 @@ class SnapshotOut(BaseModel):
 
 class AlertOut(BaseModel):
     id: int
-    monitor_id: int
+    monitor_id: int | None = None
     url: str
     title: str
     summary: str

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 
 from config import get_settings
@@ -19,6 +22,7 @@ from services.relevance_service import RelevanceService
 from services.you_contents import YouContentsClient
 from services.you_research import YouResearchClient
 from services.you_search import YouSearchClient
+from utils.hashing import sha256_hash
 
 router = APIRouter()
 
@@ -30,10 +34,11 @@ def _conn():
 
 def _pipeline(conn):
     settings = get_settings()
-    mock_mode = settings.get("MOCK_MODE", False)
-    search_client = YouSearchClient(mock_mode=mock_mode)
-    contents_client = YouContentsClient(mock_mode=mock_mode)
-    research_client = YouResearchClient(mock_mode=mock_mode)
+    api_key = settings.get("YDC_API_KEY") or None
+    mock_mode = settings.get("MOCK_MODE", True)
+    search_client = YouSearchClient(api_key=api_key, mock_mode=mock_mode)
+    contents_client = YouContentsClient(api_key=api_key, mock_mode=mock_mode)
+    research_client = YouResearchClient(api_key=api_key, mock_mode=mock_mode)
     return PipelineService(
         discovery=DiscoveryService(search_client=search_client),
         content=ContentService(contents_client=contents_client),
@@ -112,18 +117,32 @@ async def check_monitor(request: Request):
     monitor_id = body.get("monitor_id")
     conn = _conn()
     try:
-        monitor = MonitorRepo(conn).get(monitor_id) if monitor_id else None
-        if not monitor:
+        if monitor_id is not None:
+            monitor = MonitorRepo(conn).get(monitor_id)
+            if not monitor:
+                raise HTTPException(status_code=404, detail="Monitor not found")
+        else:
+            target = (body.get("target") or "").strip()
+            if not target:
+                raise HTTPException(status_code=400, detail="Target is required")
             monitor = {
                 "id": None,
-                "target": body.get("target", ""),
+                "name": target,
+                "target": target,
                 "keywords": body.get("keywords", []),
             }
-        result = await _pipeline(conn).run_monitor(
-            monitor,
-            snapshot_repo=SnapshotRepo(conn),
-            alert_repo=AlertRepo(conn),
-        )
+        try:
+            result = await _pipeline(conn).run_monitor(
+                monitor,
+                snapshot_repo=SnapshotRepo(conn),
+                alert_repo=AlertRepo(conn),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=502, detail=f"Upstream API error: {exc}"
+            ) from exc
         return result
     finally:
         conn.close()
@@ -135,18 +154,108 @@ async def simulate_monitor(request: Request):
     monitor_id = body.get("monitor_id")
     conn = _conn()
     try:
-        monitor = MonitorRepo(conn).get(monitor_id) if monitor_id else None
-        if not monitor:
+        if monitor_id is not None:
+            monitor = MonitorRepo(conn).get(monitor_id)
+            if not monitor:
+                raise HTTPException(status_code=404, detail="Monitor not found")
+        else:
+            target = (body.get("target") or "").strip() or "https://example.com"
             monitor = {
                 "id": None,
-                "target": body.get("target", "https://example.com"),
+                "name": target,
+                "target": target,
                 "keywords": body.get("keywords", []),
             }
-        result = await _pipeline(conn).simulate(
-            monitor,
-            snapshot_repo=SnapshotRepo(conn),
-            alert_repo=AlertRepo(conn),
+
+        settings = get_settings()
+        pipeline = _pipeline(conn)
+        snap_repo = SnapshotRepo(conn)
+        alert_repo = AlertRepo(conn)
+
+        if not settings.get("MOCK_MODE", True):
+            try:
+                result = await pipeline.simulate(
+                    monitor, snapshot_repo=snap_repo, alert_repo=alert_repo
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except httpx.HTTPError as exc:
+                raise HTTPException(
+                    status_code=502, detail=f"Upstream API error: {exc}"
+                ) from exc
+            return {"simulation": result}
+
+        # In mock mode, synthesize a realistic content update so the user can
+        # preview change detection, unified diff rendering, and alert creation.
+        url = await pipeline.discovery.resolve_url(monitor.get("target", ""))
+        latest = snap_repo.get_latest(monitor["id"]) if monitor.get("id") else None
+        if latest is not None:
+            previous_md = latest["markdown"]
+            title = monitor.get("name") or url
+        else:
+            fetched = await pipeline.content.fetch(url)
+            previous_md = fetched["markdown"]
+            title = fetched.get("title") or monitor.get("name") or url
+            if monitor.get("id"):
+                snap_repo.create(
+                    monitor["id"], url, previous_md, fetched["hash"]
+                )
+
+        kw_note = (
+            f"Matching keywords: {', '.join(monitor['keywords'])}."
+            if monitor.get("keywords")
+            else "Simulated policy & pricing revision."
         )
-        return {"simulation": result}
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3] + " UTC"
+        if "## Section A" in previous_md:
+            simulated_md = previous_md.replace(
+                "Some stable baseline content for change-detection testing.",
+                f"Updated content detected during simulation ({stamp}). {kw_note}",
+            )
+            if simulated_md == previous_md:
+                simulated_md = (
+                    previous_md.rstrip()
+                    + f"\n\n### Simulated Update ({stamp})\n{kw_note}\n"
+                )
+        else:
+            simulated_md = (
+                previous_md.rstrip()
+                + f"\n\n### Simulated Update ({stamp})\n{kw_note}\n"
+            )
+
+        diff_res = pipeline.detector.detect(previous_md, simulated_md)
+        relevance = pipeline.relevance.tier2_filter(
+            simulated_md, monitor.get("keywords", [])
+        )
+        alert = None
+        if diff_res["changed"] and relevance.get("relevant"):
+            alert = {
+                "monitor_id": monitor.get("id"),
+                "url": url,
+                "title": f"[Simulated] {title}",
+                "summary": diff_res["diff_truncated"][:500],
+                "severity": "high" if relevance["score"] > 0.7 else "medium",
+                "diff": diff_res["diff_truncated"],
+            }
+            pipeline.notification.alert_repo = alert_repo
+            await pipeline.notification.dispatch(alert)
+
+        if monitor.get("id"):
+            snap_repo.create(
+                monitor["id"], url, simulated_md, sha256_hash(simulated_md)
+            )
+
+        return {
+            "simulation": {
+                "monitor_id": monitor.get("id"),
+                "url": url,
+                "changed": diff_res["changed"],
+                "reason": diff_res["reason"],
+                "diff": diff_res["diff_truncated"],
+                "similarity": diff_res["similarity"],
+                "relevance": relevance,
+                "alert": alert,
+            }
+        }
     finally:
         conn.close()

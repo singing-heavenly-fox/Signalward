@@ -11,12 +11,12 @@ def unified_diff(
     context: int = 3,
 ) -> str:
     """Produce a unified diff between two text strings."""
-    a_lines = a.splitlines(keepends=True)
-    b_lines = b.splitlines(keepends=True)
+    a_lines = a.splitlines()
+    b_lines = b.splitlines()
     diff = difflib.unified_diff(
         a_lines, b_lines, fromfile=fromfile, tofile=tofile, lineterm="", n=context
     )
-    return "".join(diff)
+    return "\n".join(diff)
 
 
 def safe_truncate(text: str, max_chars: int = 8000) -> str:

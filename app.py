@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -22,22 +23,22 @@ from services.you_contents import YouContentsClient
 from services.you_research import YouResearchClient
 from services.you_search import YouSearchClient
 
+BASE_DIR = Path(__file__).resolve().parent
 scheduler_mgr = SchedulerManager()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    init_db(settings.get("DB_PATH", "signalward.db"))
+    db_path = settings.get("DB_PATH", str(BASE_DIR / "signalward.db"))
+    init_db(db_path)
     scheduler_mgr.start()
 
-    # Wire up the periodic monitoring job. Repositories are created per run from
-    # the shared connection so each job iteration has a fresh repo view.
-    conn = get_connection(settings.get("DB_PATH", "signalward.db"))
-    mock_mode = settings.get("MOCK_MODE", False)
-    search_client = YouSearchClient(mock_mode=mock_mode)
-    contents_client = YouContentsClient(mock_mode=mock_mode)
-    research_client = YouResearchClient(mock_mode=mock_mode)
+    api_key = settings.get("YDC_API_KEY") or None
+    mock_mode = settings.get("MOCK_MODE", True)
+    search_client = YouSearchClient(api_key=api_key, mock_mode=mock_mode)
+    contents_client = YouContentsClient(api_key=api_key, mock_mode=mock_mode)
+    research_client = YouResearchClient(api_key=api_key, mock_mode=mock_mode)
     pipeline = PipelineService(
         discovery=DiscoveryService(search_client=search_client),
         content=ContentService(contents_client=contents_client),
@@ -52,12 +53,16 @@ async def lifespan(app: FastAPI):
     async def _monitor_scan_job():
         from database.repositories import AlertRepo, MonitorRepo, SnapshotRepo
 
-        await scan_due_monitors(
-            pipeline,
-            MonitorRepo(conn),
-            SnapshotRepo(conn),
-            AlertRepo(conn),
-        )
+        conn = get_connection(db_path)
+        try:
+            await scan_due_monitors(
+                pipeline,
+                MonitorRepo(conn),
+                SnapshotRepo(conn),
+                AlertRepo(conn),
+            )
+        finally:
+            conn.close()
 
     scheduler_mgr.add_job(
         _monitor_scan_job,
@@ -70,7 +75,6 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         scheduler_mgr.shutdown()
-        conn.close()
 
 
 app = FastAPI(title="Signalward", lifespan=lifespan)
@@ -79,10 +83,4 @@ app.include_router(dashboard_router)
 app.include_router(monitor_router)
 app.include_router(alert_router)
 
-app.mount("/static", StaticFiles(directory="static"), name="static")
-
-
-@app.get("/api/health")
-async def health():
-    settings = get_settings()
-    return {"status": "ok", "mock_mode": settings.get("MOCK_MODE", False)}
+app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")

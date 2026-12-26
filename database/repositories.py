@@ -37,13 +37,13 @@ class MonitorRepo(BaseRepo):
 
     def list_all(self) -> list[dict[str, Any]]:
         rows = self.conn.execute(
-            "SELECT * FROM monitors ORDER BY created_at DESC"
+            "SELECT * FROM monitors ORDER BY created_at DESC, id DESC"
         ).fetchall()
         return [self._row_to_dict(r) for r in rows]
 
     def list_active(self) -> list[dict[str, Any]]:
         rows = self.conn.execute(
-            "SELECT * FROM monitors WHERE active = 1 ORDER BY created_at DESC"
+            "SELECT * FROM monitors WHERE active = 1 ORDER BY created_at DESC, id DESC"
         ).fetchall()
         return [self._row_to_dict(r) for r in rows]
 
@@ -103,7 +103,7 @@ class SnapshotRepo(BaseRepo):
             """
             SELECT * FROM snapshots
             WHERE monitor_id = ?
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, id DESC
             LIMIT 1
             """,
             (monitor_id,),
@@ -117,7 +117,7 @@ class SnapshotRepo(BaseRepo):
             """
             SELECT * FROM snapshots
             WHERE monitor_id = ?
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, id DESC
             LIMIT ?
             """,
             (monitor_id, limit),
@@ -153,11 +153,11 @@ class AlertRepo(BaseRepo):
     def list_all(self, unread_only: bool = False) -> list[dict[str, Any]]:
         if unread_only:
             rows = self.conn.execute(
-                "SELECT * FROM alerts WHERE read = 0 ORDER BY created_at DESC"
+                "SELECT * FROM alerts WHERE read = 0 ORDER BY created_at DESC, id DESC"
             ).fetchall()
         else:
             rows = self.conn.execute(
-                "SELECT * FROM alerts ORDER BY created_at DESC"
+                "SELECT * FROM alerts ORDER BY created_at DESC, id DESC"
             ).fetchall()
         return [dict(r) for r in rows]
 
