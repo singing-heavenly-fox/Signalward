@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Signalward — Web & Topic Change Monitor</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="icon" href="/static/assets/logo.svg" />
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand">
+        <img src="/static/assets/logo.svg" alt="Signalward" />
+        <h1>Signalward</h1>
+      </div>
+      <div class="status-chip" id="status-chip">INIT</div>
+    </header>
+
+    <aside>
+      <div class="section-title">Monitors</div>
+      <div class="toolbar" style="padding: 10px 16px;">
+        <button id="btn-add" class="primary">+ Add</button>
+      </div>
+      <div id="monitor-list" class="monitor-list">
+        <div class="empty-state" style="height:auto;padding:24px 16px;">
+          <div>No monitors yet</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:6px;">Add your first URL or topic monitor.</div>
+        </div>
+      </div>
+    </aside>
+
+    <main>
+      <div class="toolbar" style="border-bottom:1px solid var(--border);">
+        <span style="font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:0.06em;">
+          Live diff & alerts
+        </span>
+        <div style="margin-left:auto;display:flex;gap:8px;align-items:center;">
+          <button id="btn-check">Check selected</button>
+          <button id="btn-sim">Simulate</button>
+          <button id="btn-clear-diff" class="small">Clear</button>
+        </div>
+      </div>
+
+      <div class="dash-wrap">
+        <div class="stats-row">
+          <div class="stat-card"><div class="label">Total monitors</div><div class="value" id="stat-total">0</div></div>
+          <div class="stat-card"><div class="label">Active</div><div class="value" id="stat-active">0</div></div>
+          <div class="stat-card alerts"><div class="label">Alerts</div><div class="value" id="stat-alerts">0</div></div>
+          <div class="stat-card unread"><div class="label">Unread</div><div class="value" id="stat-unread">0</div></div>
+        </div>
+
+        <div class="alerts-card">
+          <div class="alerts-header">
+            <div style="font-weight:700;">Alert feed</div>
+            <div style="font-size:11px;color:var(--muted);">Severity-ranked, cited changes</div>
+          </div>
+          <div id="alert-list" class="alert-list">
+            <div class="empty-state" style="height:auto;padding:16px;">
+              <div>No alerts yet</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="diff-panel">
+          <div class="diff-header">
+            <div id="diff-title" style="font-weight:700;">Diff</div>
+            <div style="font-size:11px;color:var(--muted);">green = added · red = removed</div>
+          </div>
+          <div id="diff-container" class="diff-body">
+            <div class="empty-state">
+              <div style="font-size:40px;margin-bottom:10px">🔎</div>
+              <div>Select a monitor and run a check to see the unified diff.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Add monitor modal -->
+  <div class="modal" id="modal-add">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <div class="modal-title">Add monitor</div>
+        <button class="close-btn" id="modal-close">&times;</button>
+      </div>
+      <form id="form-add">
+        <div class="form-row">
+          <label>Name</label>
+          <input id="input-name" type="text" placeholder="e.g. Acme Corp pricing page" required />
+        </div>
+        <div class="form-row">
+          <label>Target URL or topic</label>
+          <input id="input-target" type="url" placeholder="https://example.com/pricing  or  AI regulation topic" required />
+        </div>
+        <div class="form-row">
+          <label>Type</label>
+          <select id="input-type">
+            <option value="url">URL (exact page)</option>
+            <option value="topic">Topic (discover via search)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Check interval (seconds)</label>
+          <input id="input-interval" type="number" value="3600" min="60" max="86400" />
+        </div>
+        <div class="form-actions">
+          <button type="button" id="modal-close" style="margin-right:8px;">Cancel</button>
+          <button type="submit" class="primary">Create</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="/static/js/api.js"></script>
+  <script type="module" src="/static/js/diff_viewer.js"></script>
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>
